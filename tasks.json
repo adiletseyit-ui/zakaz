@@ -1,0 +1,34 @@
+# Browser Agent Project Documentation
+
+## Project Overview
+This project is an **Autonomous Generalist Browser Agent** built on the **Model Context Protocol (MCP)**. Unlike script-based bots, it uses a set of **Atomic Browser Primitives** to interact with ANY website (Jobs, Food, Mail, etc.) dynamically.
+
+## Core Architecture
+
+### 1. Atomic Tooling Strategy (The "Hands")
+Instead of rigid domain tools (e.g., `jobs_search`), the agent uses universal primitives:
+- `navigate(url)`: Smart navigation with hydration waits and search support.
+- `click(target)`: Intelligent interaction using a cascade: Smart Click (ID Filter -> Text Match -> Visual DOM).
+- `extract_content(instruction)`: LLM-powered parsing that returns structured JSON + Selectors ("Map, don't just scrape").
+- `type_text(selector, text)`: Input handling with batch support.
+
+### 2. Infrastructure Layer
+- **MCP Client (`utils/mcp_client.py`):** Manages connection to the Puppeteer Server via Stdio. Handles protocol versioning, session lifecycle, and error observability (tracebacks).
+- **Security Middleware (`utils/security.py`):** Intercepts high-risk actions (delete, pay, submit) and enforces user confirmation for safety.
+- **Transcript Recorder (`utils/logger.py`):** Logs every thought, action, and observation into structured JSON for future fine-tuning (SFT).
+
+### 3. Reliability Protocols
+- **Smart Selectors:** The agent prioritizes stable attributes (`data-testid`, `aria-label`) over brittle CSS classes or dynamic React IDs (`:r1:`).
+- **DOM Sub-Agent:** A specialized lightweight model (Haiku/Sonnet) is invoked by `extract_content` to parse complex HTML into clean JSON, reducing context load on the main agent.
+- **IFrame & Shadow DOM Support:** The agent can "see" inside isolated containers like Gmail bodies or Web Components.
+
+## Key Files
+- `main.py`: The ReAct loop (Think -> Act -> Observe).
+- `tools/browser_tools.py`: The facade that translates high-level intents into MCP calls (contains `BrowserToolsWrapper`).
+- `tools/dom_subagent.py`: The vision/parsing logic for understanding page structure.
+- `task.json` & `benchmark.py`: The Quality Gate / Unit Testing suite.
+
+## Development Workflow
+1. **Benchmark First:** Run `python benchmark.py` to validate core capabilities (Wiki, Login, Search).
+2. **Safety Check:** Ensure `security_middleware` catches dangerous keywords.
+3. **Loop:** The agent runs in a loop until `<answer>` is produced or budget is exhausted.

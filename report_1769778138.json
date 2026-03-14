@@ -1,0 +1,80 @@
+"""
+Unit test for get_perception JSON extraction logic.
+Run: python test_json_parsing.py
+"""
+
+# Simulate the exact output from puppeteer_evaluate
+SAMPLE_PUPPETEER_OUTPUT = '''Execution result:
+"[{\\"role\\":\\"banner\\",\\"name\\":\\"Поиск\\\\nПопробуйте Gemini\\",\\"selector\\":\\"#gb\\"},{\\"role\\":\\"button\\",\\"name\\":\\"Главное меню\\",\\"selector\\":null},{\\"role\\":\\"link\\",\\"name\\":\\"Почта\\",\\"selector\\":\\"a[href*=mail]\\"}]"'''
+
+def extract_json(json_tree_str: str) -> str:
+    """
+    Copy of the extraction logic from browser_tools.py
+    """
+    import re
+    
+    print(f"[DEBUG] Input length: {len(json_tree_str)}")
+    print(f"[DEBUG] First 100 chars: {json_tree_str[:100]}")
+    
+    # Method 1: Already clean JSON
+    if json_tree_str.startswith('['):
+        print("[DEBUG] Already clean JSON")
+        return json_tree_str
+    
+    # Method 2: Find "[ and ]" pattern
+    elif '"[' in json_tree_str:
+        start = json_tree_str.find('"[')
+        end = json_tree_str.rfind(']"')
+        print(f"[DEBUG] Found '\"[' at {start}, ']\"' at {end}")
+        
+        if start != -1 and end != -1:
+            json_tree_str = json_tree_str[start+1:end+1]  # Include [ and ]
+            print(f"[DEBUG] After slice: {json_tree_str[:50]}...")
+            
+            # Unescape: \" -> " and \\ -> \
+            json_tree_str = json_tree_str.replace('\\"', '"').replace('\\\\', '\\')
+            print(f"[DEBUG] After unescape: {json_tree_str[:50]}...")
+            return json_tree_str
+    
+    # Method 3: Fallback
+    elif 'Execution result:' in json_tree_str:
+        parts = json_tree_str.split('Execution result:', 1)
+        if len(parts) > 1:
+            json_tree_str = parts[1].strip().strip('"')
+            json_tree_str = json_tree_str.replace('\\"', '"')
+            return json_tree_str
+    
+    return f"FAILED: {json_tree_str[:50]}"
+
+
+def test_extraction():
+    print("=" * 60)
+    print("Testing JSON extraction from puppeteer output")
+    print("=" * 60)
+    
+    result = extract_json(SAMPLE_PUPPETEER_OUTPUT)
+    
+    print("\n" + "=" * 60)
+    print("RESULT:")
+    print("=" * 60)
+    
+    if result.startswith('['):
+        print("✅ SUCCESS! JSON extracted correctly")
+        print(f"Result preview: {result[:100]}...")
+        
+        # Try to parse as JSON
+        import json
+        try:
+            data = json.loads(result)
+            print(f"✅ Valid JSON! Contains {len(data)} elements")
+            for i, item in enumerate(data[:3]):
+                print(f"  [{i}] role={item.get('role')}, name={item.get('name')[:20]}...")
+        except json.JSONDecodeError as e:
+            print(f"❌ JSON parse error: {e}")
+            print(f"   Problematic area: ...{result[max(0,e.pos-20):e.pos+20]}...")
+    else:
+        print(f"❌ FAILED: {result}")
+
+
+if __name__ == "__main__":
+    test_extraction()

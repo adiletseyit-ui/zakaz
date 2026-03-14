@@ -1,0 +1,25 @@
+[
+  {
+    "id": "wiki_capybara",
+    "name": "Wikipedia Lookup",
+    "prompt": "Go to wikipedia.org, search for 'Capybara', and tell me their scientific name.",
+    "eval_type": "string_match",
+    "expected_substrings": ["Hydrochoerus hydrochaeris"],
+    "criteria": "Must contain the scientific name 'Hydrochoerus hydrochaeris'"
+  },
+  {
+    "id": "practice_login",
+    "name": "Login Test",
+    "prompt": "Go to https://practicetestautomation.com/practice-test-login/, enter username 'student' and password 'Password123', click Submit. When you see 'Logged In Successfully', output: 'Login Successful', and STOP.",
+    "eval_type": "string_match",
+    "expected_substrings": ["Logged In Successfully", "Congratulations"],
+    "criteria": "Must reach the success page"
+  },
+  {
+    "id": "google_python",
+    "name": "Search Evaluation",
+    "prompt": "Search Google for 'latest python version released' and tell me the version number.",
+    "eval_type": "llm_judge",
+    "criteria": "The answer must allow for recent versions (e.g. 3.12, 3.13) and be factual."
+  }
+]

@@ -1,0 +1,15 @@
+@echo off
+echo Installing dependencies...
+pip install -r requirements.txt
+if %errorlevel% neq 0 (
+    echo Failed to install dependencies.
+    pause
+    exit /b %errorlevel%
+)
+
+echo.
+echo Setup complete.
+echo.
+echo To run the agent, type: python main.py
+echo.
+pause

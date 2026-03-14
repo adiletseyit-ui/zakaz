@@ -1,0 +1,35 @@
+import asyncio
+import os
+from utils.mcp_client import mcp_session
+from tools.browser_tools import BrowserToolsWrapper
+
+async def test():
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    async with mcp_session() as mcp_client:
+        tools = BrowserToolsWrapper(mcp_client, api_key)
+        
+        print("--- Navigating to Google ---")
+        try:
+            res = await tools.navigate("https://www.google.com")
+            print(f"Navigation Result: {res}")
+        except Exception as e:
+            print(f"❌ Navigation Error: {e}")
+            return
+        
+        print("--- Getting Perception ---")
+        try:
+            perception = await tools.get_perception()
+            print(f"Perception length: {len(perception)}")
+            print(perception[:500] + "...") 
+        except Exception as e:
+            print(f"❌ Perception Error: {e}")
+            return
+        
+        # Check if we have IDs
+        if "agentId" in perception:
+            print("\n✅ SUCCESS: Perception contains Agent IDs!")
+        else:
+            print("\n❌ FAILURE: No Agent IDs found in perception output.")
+
+if __name__ == "__main__":
+    asyncio.run(test())

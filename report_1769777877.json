@@ -1,0 +1,431 @@
+import asyncio
+import os
+import uvicorn
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from contextlib import asynccontextmanager
+
+# Import Agent Tools
+from utils.mcp_client import mcp_session, MCPBrowserClient
+from utils.logger import set_ws_broadcast_hook
+from tools.browser_tools import BrowserToolsWrapper
+from agent_core import BrowserAgent
+
+
+# Global State
+class AgentState:
+    client: MCPBrowserClient = None
+    tools: BrowserToolsWrapper = None
+    connected_clients: list[WebSocket] = []
+    current_agent_task: asyncio.Task = None  # Track running task
+
+
+state = AgentState()
+
+
+# --- WebSocket Broadcasting ---
+async def broadcast_update(event_type: str, message: str):
+    """Sends updates to all connected WebSocket clients."""
+    payload = {
+        "type": event_type,
+        "message": message
+    }
+    disconnected = []
+    for connection in state.connected_clients:
+        try:
+            await connection.send_json(payload)
+        except:
+            disconnected.append(connection)
+    
+    # Clean up disconnected clients
+    for conn in disconnected:
+        if conn in state.connected_clients:
+            state.connected_clients.remove(conn)
+
+
+# --- Lifespan Context Manager ---
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Launch Browser
+    print("🚀 Starting Agent Daemon...")
+    
+    # Connect WebSocket broadcast to AgentLogger
+    set_ws_broadcast_hook(broadcast_update)
+    
+    state.client = MCPBrowserClient()
+    await state.client.connect()
+    
+    # Initialize Tools
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    state.tools = BrowserToolsWrapper(state.client, api_key)
+    
+    yield
+    
+    # Shutdown
+    print("🛑 Shutting down Agent Daemon...")
+    if state.client:
+        await state.client.disconnect()
+
+
+# --- Create FastAPI App ---
+app = FastAPI(lifespan=lifespan)
+
+
+# --- Pydantic Models ---
+class TaskRequest(BaseModel):
+    task: str
+
+
+class CommandRequest(BaseModel):
+    command: str
+    args: dict = {}
+
+
+# --- Routes ---
+@app.get("/")
+async def root():
+    """Main page with embedded debugger."""
+    return HTMLResponse("""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Agent Daemon - Live Debugger</title>
+        <style>
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            body { 
+                font-family: 'Consolas', 'Monaco', monospace; 
+                background: #1a1a2e; 
+                color: #eee; 
+                height: 100vh;
+                display: flex;
+                flex-direction: column;
+            }
+            header {
+                background: linear-gradient(135deg, #16213e, #1a1a2e);
+                padding: 15px 25px;
+                border-bottom: 1px solid #333;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            header h1 { 
+                font-size: 1.4em; 
+                background: linear-gradient(90deg, #00d9ff, #9d4edd);
+                -webkit-background-clip: text;
+                -webkit-text-fill-color: transparent;
+            }
+            .status { 
+                display: flex; 
+                align-items: center; 
+                gap: 8px;
+            }
+            .status-dot { 
+                width: 10px; 
+                height: 10px; 
+                border-radius: 50%; 
+                background: #2ecc71;
+                animation: pulse 2s infinite;
+            }
+            @keyframes pulse {
+                0%, 100% { opacity: 1; }
+                50% { opacity: 0.5; }
+            }
+            .container {
+                display: flex;
+                flex: 1;
+                overflow: hidden;
+            }
+            .sidebar {
+                width: 350px;
+                background: #16213e;
+                padding: 20px;
+                border-right: 1px solid #333;
+                display: flex;
+                flex-direction: column;
+                gap: 15px;
+            }
+            .sidebar h3 { color: #9d4edd; margin-bottom: 10px; }
+            textarea {
+                width: 100%;
+                height: 100px;
+                background: #0f0f23;
+                border: 1px solid #333;
+                border-radius: 8px;
+                color: #fff;
+                padding: 12px;
+                font-family: inherit;
+                resize: none;
+            }
+            textarea:focus { outline: none; border-color: #00d9ff; }
+            button {
+                padding: 12px 20px;
+                border: none;
+                border-radius: 8px;
+                cursor: pointer;
+                font-weight: bold;
+                transition: all 0.2s;
+            }
+            .btn-primary {
+                background: linear-gradient(135deg, #00d9ff, #9d4edd);
+                color: #fff;
+            }
+            .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(0,217,255,0.3); }
+            .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+            .log-container {
+                flex: 1;
+                padding: 20px;
+                overflow-y: auto;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+            .log-entry {
+                padding: 10px 15px;
+                border-radius: 6px;
+                background: #16213e;
+                border-left: 3px solid #666;
+                font-size: 0.9em;
+                animation: slideIn 0.2s ease;
+            }
+            @keyframes slideIn {
+                from { opacity: 0; transform: translateX(-10px); }
+                to { opacity: 1; transform: translateX(0); }
+            }
+            .log-entry.thought { border-color: #00d9ff; }
+            .log-entry.action { border-color: #3498db; }
+            .log-entry.observation { border-color: #2ecc71; }
+            .log-entry.error { border-color: #e74c3c; background: rgba(231,76,60,0.1); }
+            .log-entry.success { border-color: #2ecc71; background: rgba(46,204,113,0.1); }
+            .log-entry.info { border-color: #9d4edd; }
+            .log-type {
+                font-weight: bold;
+                text-transform: uppercase;
+                font-size: 0.75em;
+                margin-bottom: 4px;
+            }
+            .thought .log-type { color: #00d9ff; }
+            .action .log-type { color: #3498db; }
+            .observation .log-type { color: #2ecc71; }
+            .error .log-type { color: #e74c3c; }
+            .success .log-type { color: #2ecc71; }
+            .info .log-type { color: #9d4edd; }
+            .log-message { word-break: break-word; line-height: 1.4; }
+            .empty-state {
+                text-align: center;
+                color: #666;
+                margin-top: 50px;
+            }
+        </style>
+    </head>
+    <body>
+        <header>
+            <h1>🤖 Agent Daemon 1.0</h1>
+            <div class="status">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Connected</span>
+            </div>
+        </header>
+        <div class="container">
+            <div class="sidebar">
+                <div>
+                    <h3>📝 Task Input</h3>
+                    <textarea id="taskInput" placeholder="Enter task for the agent...&#10;&#10;Example: Прочитай последние 10 писем в gmail и удали спам"></textarea>
+                </div>
+                <button class="btn-primary" id="runBtn" onclick="runTask()">▶ Run Agent</button>
+                <div style="margin-top: auto; color: #666; font-size: 0.8em;">
+                    <p>WebSocket: <span id="wsStatus">Connecting...</span></p>
+                </div>
+            </div>
+            <div class="log-container" id="logContainer">
+                <div class="empty-state">
+                    <p>👋 Agent logs will appear here</p>
+                    <p style="margin-top: 10px;">Enter a task and click "Run Agent" to start</p>
+                </div>
+            </div>
+        </div>
+        <script>
+            let ws;
+            const logContainer = document.getElementById('logContainer');
+            const wsStatus = document.getElementById('wsStatus');
+            const runBtn = document.getElementById('runBtn');
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            
+            function connectWebSocket() {
+                ws = new WebSocket(`ws://${window.location.host}/ws`);
+                
+                ws.onopen = () => {
+                    wsStatus.textContent = '🟢 Connected';
+                    wsStatus.style.color = '#2ecc71';
+                };
+                
+                ws.onclose = () => {
+                    wsStatus.textContent = '🔴 Disconnected';
+                    wsStatus.style.color = '#e74c3c';
+                    setTimeout(connectWebSocket, 3000);
+                };
+                
+                ws.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    addLogEntry(data.type, data.message);
+                };
+            }
+            
+            function addLogEntry(type, message) {
+                // Remove empty state if present
+                const emptyState = logContainer.querySelector('.empty-state');
+                if (emptyState) emptyState.remove();
+                
+                const entry = document.createElement('div');
+                entry.className = `log-entry ${type}`;
+                entry.innerHTML = `
+                    <div class="log-type">${type}</div>
+                    <div class="log-message">${escapeHtml(message)}</div>
+                `;
+                logContainer.appendChild(entry);
+                logContainer.scrollTop = logContainer.scrollHeight;
+                
+                // Update status based on log type
+                if (type === 'thought') {
+                    statusText.textContent = 'Thinking...';
+                } else if (type === 'action') {
+                    statusText.textContent = 'Executing...';
+                } else if (type === 'success' || type === 'result') {
+                    statusText.textContent = 'Complete';
+                    runBtn.disabled = false;
+                    runBtn.textContent = '▶ Run Agent';
+                } else if (type === 'error') {
+                    statusText.textContent = 'Error';
+                    runBtn.disabled = false;
+                    runBtn.textContent = '▶ Run Agent';
+                }
+            }
+            
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+            
+            async function runTask() {
+                const task = document.getElementById('taskInput').value.trim();
+                if (!task) {
+                    alert('Please enter a task');
+                    return;
+                }
+                
+                runBtn.disabled = true;
+                runBtn.textContent = '⏳ Running...';
+                statusText.textContent = 'Starting...';
+                
+                // Clear previous logs
+                logContainer.innerHTML = '';
+                
+                try {
+                    const response = await fetch('/agent/run', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ task: task })
+                    });
+                    const result = await response.json();
+                    
+                    if (result.status === 'error') {
+                        addLogEntry('error', result.message);
+                        runBtn.disabled = false;
+                        runBtn.textContent = '▶ Run Agent';
+                    }
+                } catch (error) {
+                    addLogEntry('error', `Failed to start: ${error.message}`);
+                    runBtn.disabled = false;
+                    runBtn.textContent = '▶ Run Agent';
+                }
+            }
+            
+            // Initialize WebSocket connection
+            connectWebSocket();
+        </script>
+    </body>
+    </html>
+    """)
+
+
+@app.post("/agent/run")
+async def run_agent_task(req: TaskRequest):
+    """Starts an autonomous agent task on the persistent browser."""
+    if state.current_agent_task and not state.current_agent_task.done():
+        return {"status": "error", "message": "Agent is already busy."}
+    
+    async def agent_wrapper(task_prompt: str):
+        try:
+            await broadcast_update("info", f"🚀 Starting Task: {task_prompt}")
+            
+            # Initialize Agent with EXISTING client
+            agent = BrowserAgent(task_prompt, state.client, interactive=False)
+            final_res, metrics = await agent.run()
+            
+            await broadcast_update("success", f"✅ Task Complete! Cost: ${metrics.get('estimated_cost', 0):.4f}")
+            await broadcast_update("result", str(final_res)[:500])
+            
+        except Exception as e:
+            await broadcast_update("error", f"❌ Agent Crashed: {e}")
+            import traceback
+            traceback.print_exc()
+        finally:
+            state.current_agent_task = None
+
+    # Launch in background
+    state.current_agent_task = asyncio.create_task(agent_wrapper(req.task))
+    return {"status": "ok", "message": "Task started in background."}
+
+
+@app.post("/cmd/navigate")
+async def navigate(url: str):
+    res = await state.tools.navigate(url)
+    await broadcast_update("navigation", res)
+    return {"status": "ok", "result": res}
+
+
+@app.post("/cmd/click")
+async def click(element_id: str):
+    res = await state.tools.click(element_id=element_id)
+    await state.tools.get_perception()
+    await broadcast_update("action", res)
+    return {"status": "ok", "result": res}
+
+
+@app.post("/cmd/perception")
+async def perception():
+    res = await state.tools.get_perception()
+    await broadcast_update("perception", res)
+    return {"status": "ok", "result": res}
+
+
+@app.post("/agent/stop")
+async def stop_agent():
+    """Stop the currently running agent task."""
+    if state.current_agent_task and not state.current_agent_task.done():
+        state.current_agent_task.cancel()
+        await broadcast_update("info", "🛑 Agent stopped by user")
+        return {"status": "ok", "message": "Agent stopped"}
+    return {"status": "error", "message": "No agent running"}
+
+
+# --- WebSocket Streaming ---
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    state.connected_clients.append(websocket)
+    await websocket.send_json({"type": "info", "message": "Connected to Agent Daemon"})
+    try:
+        while True:
+            data = await websocket.receive_text()
+            # Handle client commands if needed
+    except WebSocketDisconnect:
+        if websocket in state.connected_clients:
+            state.connected_clients.remove(websocket)
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=8000)

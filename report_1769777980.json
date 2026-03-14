@@ -1,0 +1,42 @@
+import asyncio
+import os
+from dotenv import load_dotenv
+from tools.browser_tools import BrowserToolsWrapper
+from utils.mcp_client import mcp_session
+
+load_dotenv()
+
+async def main():
+    async with mcp_session() as mcp_client:
+        api_key = os.getenv("ANTHROPIC_API_KEY", "")
+        tools = BrowserToolsWrapper(mcp_client, api_key)
+        
+        print("🚀 Navigating to Yandex Lavka...")
+        print(await tools.navigate("https://lavka.yandex.ru/"))
+        
+        # Longer wait for potentially heavy page
+        await asyncio.sleep(8)
+        
+        print("🔍 Getting Page Status...")
+        status = await tools.get_page_status(include_screenshot=False)
+        print(status)
+        
+        if "Lavka" not in status and "Yandex" not in status and "Яндекс" not in status:
+             print("⚠️ Navigation might have failed or verify captcha.")
+        
+        print("🌳 Fetching Cleaned Interactive Tree...")
+        tree = await tools._get_interactive_tree()
+        
+        with open("debug_tree_lavka.html", "w", encoding="utf-8") as f:
+            f.write(tree)
+        
+        print(f"Tree length: {len(tree)}")
+        
+        # Check login
+        if "Войти" in tree or "Login" in tree:
+             print("ℹ️ User is likely logged out.")
+        else:
+             print("ℹ️ User might be logged in (or 'Login' button hidden).")
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -1,0 +1,86 @@
+SOM_TAGGER_JS = r"""
+(function() {
+    // Remove existing labels
+    const existingLabels = document.querySelectorAll('.agent-som-label');
+    existingLabels.forEach(l => l.remove());
+
+    let id_counter = 1;
+    // Universal interactive elements - NO site-specific selectors
+    // [tabindex] catches focusable elements (often clickable spans/divs)
+    const interactiveElements = document.querySelectorAll(
+        'button, a, input, select, textarea, ' +
+        '[role="button"], [role="link"], [role="checkbox"], [role="menuitem"], ' +
+        '[role="row"], [role="option"], [role="tab"], [role="listitem"], ' +
+        '[role="switch"], [role="radio"], [role="combobox"], [role="dialog"], ' +
+        '[tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+    );
+    
+    interactiveElements.forEach(el => {
+        // Skip hidden or tiny elements
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2 || window.getComputedStyle(el).display === 'none' || window.getComputedStyle(el).visibility === 'hidden') {
+            return;
+        }
+
+        const agentId = id_counter++;
+        el.dataset.agentId = agentId;
+
+        // Create label
+        const label = document.createElement('div');
+        label.className = 'agent-som-label';
+        label.innerText = agentId;
+        label.style.position = 'fixed';
+        label.style.left = (rect.left + window.scrollX) + 'px';
+        label.style.top = (rect.top + window.scrollY) + 'px';
+        label.style.background = 'rgba(255, 255, 0, 0.9)';
+        label.style.color = 'black';
+        label.style.padding = '1px 3px';
+        label.style.border = '1px solid red';
+        label.style.borderRadius = '3px';
+        label.style.fontSize = '10px';
+        label.style.fontWeight = 'bold';
+        label.style.zIndex = '2147483647';
+        label.style.pointerEvents = 'none';
+        
+        document.body.appendChild(label);
+    });
+    return id_counter - 1;
+})();
+"""
+
+ACCESSIBILITY_TREE_JS = r"""
+(function() {
+    function getElementDescription(el) {
+        const role = el.getAttribute('role') || el.tagName.toLowerCase();
+        
+        // Try to get a meaningful label
+        let label = el.getAttribute('aria-label') || 
+                    el.getAttribute('title') || 
+                    el.getAttribute('placeholder') || 
+                    el.innerText || 
+                    "";
+        
+        // Clean up whitespace/length
+        label = label.replace(/\s+/g, ' ').trim().substring(0, 80);
+        
+        // Check for state
+        let state = "";
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') state += "[DISABLED]";
+        if (el.getAttribute('aria-expanded') === 'true') state += "[EXPANDED]";
+        if (el.getAttribute('aria-expanded') === 'false') state += "[COLLAPSED]";
+        if (el.checked || el.getAttribute('aria-checked') === 'true') state += "[CHECKED]";
+
+        return `${role.toUpperCase()}: "${label}" ${state}`.trim();
+    }
+
+    const marks = [];
+    const elements = document.querySelectorAll('[data-agent-id]');
+    elements.forEach(el => {
+        const id = el.dataset.agentId;
+        const desc = getElementDescription(el);
+        marks.push(`[ID ${id}] ${desc}`);
+    });
+    
+    return marks.join('\n');
+})();
+"""

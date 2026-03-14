@@ -1,0 +1,26 @@
+{
+  "timestamp": 1769777121.0995255,
+  "score": 0.0,
+  "total": 3,
+  "passed": 0,
+  "details": [
+    {
+      "id": "wiki_capybara",
+      "name": "Wikipedia Lookup",
+      "passed": false,
+      "error": "Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'}, 'request_id': 'req_011CXdbKf2Cex9c5M32TDceg'}"
+    },
+    {
+      "id": "practice_login",
+      "name": "Login Test",
+      "passed": false,
+      "error": "Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'}, 'request_id': 'req_011CXdbKiHQa2Rt5bmTXsPem'}"
+    },
+    {
+      "id": "google_python",
+      "name": "Search Evaluation",
+      "passed": false,
+      "error": "Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.'}, 'request_id': 'req_011CXdbKoaPqVB65uonBZQex'}"
+    }
+  ]
+}
